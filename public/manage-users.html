@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Manage Users — Pune Metro Admin</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>👥 Manage Users</h1>
+            <p>View and manage all registered commuters and staff</p>
+        </div>
+
+        <div class="toolbar">
+            <div class="search-box"><input id="searchInput" placeholder="Search by name, email..."
+                    oninput="filterUsers()" /></div>
+            <select class="form-control" id="roleFilter" style="width:160px;" onchange="filterUsers()">
+                <option value="">All Roles</option>
+                <option value="commuter">Commuter</option>
+                <option value="admin">Admin</option>
+                <option value="superadmin">Super Admin</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" onclick="exportTableCSV('usersTable','users')">📥 Export
+                CSV</button>
+            <button class="btn btn-primary btn-sm" onclick="openAddModal()">+ Add User</button>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table id="usersTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Phone</th>
+                            <th>Role</th>
+                            <th>Joined</th>
+                            <th class="no-export">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="usersBody">
+                        <tr>
+                            <td colspan="7" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Add/Edit Modal -->
+        <div class="modal-overlay" id="userModal">
+            <div class="modal">
+                <div class="modal-header">
+                    <h2 id="userModalTitle">Add User</h2>
+                    <button class="modal-close" onclick="closeModal('userModal')">✕</button>
+                </div>
+                <input type="hidden" id="editId" />
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Full Name</label>
+                        <input class="form-control" id="userName" placeholder="e.g. Rahul Sharma" />
+                    </div>
+                    <div class="form-group">
+                        <label>Phone</label>
+                        <input class="form-control" id="userPhone" placeholder="10-digit number" />
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Email</label>
+                    <input class="form-control" id="userEmail" type="email" placeholder="user@email.com" />
+                </div>
+                <div class="form-group">
+                    <label>Role</label>
+                    <select class="form-control" id="userRole">
+                        <option value="commuter">Commuter</option>
+                        <option value="admin">Admin</option>
+                        <option value="superadmin">Super Admin</option>
+                    </select>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeModal('userModal')">Cancel</button>
+                    <button class="btn btn-primary" onclick="saveUser()">💾 Save User</button>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let allUsers = [];
+        let editingId = null;
+
+        const ROLE_BADGE = { commuter: 'badge-teal', admin: 'badge-purple', superadmin: 'badge-amber' };
+        const ROLE_LABEL = { commuter: '🧑 Commuter', admin: '⚙️ Admin', superadmin: '👑 Super Admin' };
+
+        async function loadUsers() {
+            allUsers = await fetch('/api/users').then(r => r.json());
+            renderUsers(allUsers);
+        }
+
+        function renderUsers(users) {
+            const tbody = document.getElementById('usersBody');
+            if (!users.length) { tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="emoji">👥</div><h3>No users</h3></div></td></tr>'; return; }
+            tbody.innerHTML = users.map(u => `
+    <tr>
+      <td>#${u.user_id}</td>
+      <td><strong>${u.name}</strong></td>
+      <td>${u.email}</td>
+      <td>${u.phone || '—'}</td>
+      <td><span class="badge ${ROLE_BADGE[u.user_type] || 'badge-gray'}">${ROLE_LABEL[u.user_type] || u.user_type}</span></td>
+      <td>${new Date(u.created_at).toLocaleDateString()}</td>
+      <td class="no-export">
+        <div class="action-btns">
+          <button class="action-btn edit" onclick="editUser(${u.user_id})" title="Edit">✏️</button>
+          <button class="action-btn delete" onclick="deleteUser(${u.user_id})" title="Delete">🗑️</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+        }
+
+        function filterUsers() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            const role = document.getElementById('roleFilter').value;
+            renderUsers(allUsers.filter(u =>
+                (!q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) &&
+                (!role || u.user_type === role)
+            ));
+        }
+
+        function openAddModal() {
+            editingId = null;
+            document.getElementById('userModalTitle').textContent = 'Add User';
+            ['userName', 'userPhone', 'userEmail'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('userRole').value = 'commuter';
+            openModal('userModal');
+        }
+
+        function editUser(id) {
+            const u = allUsers.find(u => u.user_id === id);
+            if (!u) return;
+            editingId = id;
+            document.getElementById('userModalTitle').textContent = 'Edit User';
+            document.getElementById('userName').value = u.name;
+            document.getElementById('userPhone').value = u.phone || '';
+            document.getElementById('userEmail').value = u.email;
+            document.getElementById('userRole').value = u.user_type;
+            openModal('userModal');
+        }
+
+        async function saveUser() {
+            const body = {
+                name: document.getElementById('userName').value,
+                email: document.getElementById('userEmail').value,
+                phone: document.getElementById('userPhone').value || null,
+                user_type: document.getElementById('userRole').value
+            };
+            if (!body.name || !body.email) { showToast('Name and email are required', 'error'); return; }
+            const url = editingId ? `/api/users/${editingId}` : '/api/users';
+            const method = editingId ? 'PUT' : 'POST';
+            const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) { closeModal('userModal'); loadUsers(); }
+        }
+
+        async function deleteUser(id) {
+            if (!confirm('Delete this user? This will also remove their passes and trips.')) return;
+            const res = await fetch(`/api/users/${id}`, { method: 'DELETE' }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) loadUsers();
+        }
+
+        loadUsers();
+    </script>
+</body>
+
+</html>

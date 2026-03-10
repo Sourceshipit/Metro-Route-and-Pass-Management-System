@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Manage Fares — Pune Metro Admin</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>💰 Manage Fares</h1>
+            <p>Set fares between station pairs</p>
+        </div>
+
+        <div class="toolbar">
+            <div class="search-box"><input id="searchInput" placeholder="Search by station name..."
+                    oninput="filterFares()" /></div>
+            <button class="btn btn-secondary btn-sm" onclick="exportTableCSV('faresTable','fares')">📥 Export
+                CSV</button>
+            <button class="btn btn-primary btn-sm" onclick="openAddModal()">+ Add Fare</button>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table id="faresTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>From Station</th>
+                            <th>To Station</th>
+                            <th>Fare (₹)</th>
+                            <th>Type</th>
+                            <th class="no-export">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="faresBody">
+                        <tr>
+                            <td colspan="6" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Add/Edit Modal -->
+        <div class="modal-overlay" id="fareModal">
+            <div class="modal">
+                <div class="modal-header">
+                    <h2 id="fareModalTitle">Add Fare</h2>
+                    <button class="modal-close" onclick="closeModal('fareModal')">✕</button>
+                </div>
+                <input type="hidden" id="editId" />
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>From Station</label>
+                        <select class="form-control" id="fromStation"></select>
+                    </div>
+                    <div class="form-group">
+                        <label>To Station</label>
+                        <select class="form-control" id="toStation"></select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Fare Amount (₹)</label>
+                        <input class="form-control" id="fareAmount" type="number" step="0.01" min="0.01" />
+                    </div>
+                    <div class="form-group">
+                        <label>Pricing Type</label>
+                        <select class="form-control" id="zoneBased">
+                            <option value="1">Zone Based</option>
+                            <option value="0">Distance Based</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeModal('fareModal')">Cancel</button>
+                    <button class="btn btn-primary" onclick="saveFare()">💾 Save Fare</button>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let allFares = [];
+        let allStations = [];
+        let editingId = null;
+
+        async function load() {
+            [allFares, allStations] = await Promise.all([
+                fetch('/api/fares').then(r => r.json()),
+                fetch('/api/stations').then(r => r.json())
+            ]);
+            renderFares(allFares);
+            const opts = allStations.map(s => `<option value="${s.station_id}">${s.station_name}</option>`).join('');
+            document.getElementById('fromStation').innerHTML = opts;
+            document.getElementById('toStation').innerHTML = opts;
+        }
+
+        function renderFares(fares) {
+            const tbody = document.getElementById('faresBody');
+            if (!fares.length) { tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state"><div class="emoji">💰</div><h3>No fares</h3></div></td></tr>'; return; }
+            tbody.innerHTML = fares.map(f => `
+    <tr>
+      <td>#${f.fare_id}</td>
+      <td><span class="badge badge-teal">🚉 ${f.from_station}</span></td>
+      <td><span class="badge badge-purple">🏁 ${f.to_station}</span></td>
+      <td><strong>₹${Number(f.fare_amount).toFixed(2)}</strong></td>
+      <td><span class="badge badge-blue">${f.zone_based ? 'Zone Based' : 'Distance'}</span></td>
+      <td class="no-export">
+        <div class="action-btns">
+          <button class="action-btn edit" onclick="editFare(${f.fare_id})" title="Edit">✏️</button>
+          <button class="action-btn delete" onclick="deleteFare(${f.fare_id})" title="Delete">🗑️</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+        }
+
+        function filterFares() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            renderFares(allFares.filter(f =>
+                !q || f.from_station.toLowerCase().includes(q) || f.to_station.toLowerCase().includes(q)
+            ));
+        }
+
+        function openAddModal() {
+            editingId = null;
+            document.getElementById('fareModalTitle').textContent = 'Add Fare';
+            document.getElementById('fareAmount').value = '';
+            document.getElementById('zoneBased').value = '1';
+            openModal('fareModal');
+        }
+
+        function editFare(id) {
+            const f = allFares.find(f => f.fare_id === id);
+            if (!f) return;
+            editingId = id;
+            document.getElementById('fareModalTitle').textContent = 'Edit Fare';
+            document.getElementById('fromStation').value = f.from_station_id;
+            document.getElementById('toStation').value = f.to_station_id;
+            document.getElementById('fareAmount').value = f.fare_amount;
+            document.getElementById('zoneBased').value = f.zone_based;
+            openModal('fareModal');
+        }
+
+        async function saveFare() {
+            const body = {
+                from_station_id: document.getElementById('fromStation').value,
+                to_station_id: document.getElementById('toStation').value,
+                fare_amount: document.getElementById('fareAmount').value,
+                zone_based: document.getElementById('zoneBased').value
+            };
+            if (!body.fare_amount) { showToast('Fare amount required', 'error'); return; }
+            const url = editingId ? `/api/fares/${editingId}` : '/api/fares';
+            const method = editingId ? 'PUT' : 'POST';
+            const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) { closeModal('fareModal'); load(); }
+        }
+
+        async function deleteFare(id) {
+            if (!confirm('Delete this fare entry?')) return;
+            const res = await fetch(`/api/fares/${id}`, { method: 'DELETE' }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) load();
+        }
+
+        load();
+    </script>
+</body>
+
+</html>

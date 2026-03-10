@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Passes — Pune Metro</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>💳 My Passes</h1>
+            <p>View your active and past metro passes</p>
+        </div>
+
+        <div class="toolbar">
+            <div class="search-box"><input id="searchInput" placeholder="Search by commuter, QR code..."
+                    oninput="filterPasses()" /></div>
+            <select class="form-control" id="statusFilter" style="width:180px;" onchange="filterPasses()">
+                <option value="">All Statuses</option>
+                <option value="active">Active</option>
+                <option value="expired">Expired</option>
+                <option value="suspended">Suspended</option>
+            </select>
+            <select class="form-control" id="userFilter" style="width:180px;" onchange="filterPasses()">
+                <option value="">All Users</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" onclick="exportTableCSV('passesTable','passes')">📥 Export
+                CSV</button>
+            <a href="buy-pass.html" class="btn btn-primary btn-sm">+ Buy New Pass</a>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table id="passesTable">
+                    <thead>
+                        <tr>
+                            <th>Pass ID</th>
+                            <th>Commuter</th>
+                            <th>Pass Type</th>
+                            <th>Issue Date</th>
+                            <th>Expiry Date</th>
+                            <th>Days Left</th>
+                            <th>Amount</th>
+                            <th>Status</th>
+                            <th class="no-export">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="passesBody">
+                        <tr>
+                            <td colspan="9" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- QR View Modal -->
+        <div class="modal-overlay" id="qrModal">
+            <div class="modal" style="max-width:380px;">
+                <div class="modal-header">
+                    <h2>🎟️ Pass QR Code</h2>
+                    <button class="modal-close" onclick="closeModal('qrModal')">✕</button>
+                </div>
+                <div class="qr-display">
+                    <img id="qrImg" src="" alt="QR Code" style="width:200px;height:200px;object-fit:contain;" />
+                    <p id="qrText"></p>
+                </div>
+                <div style="text-align:center;margin-top:16px;">
+                    <span id="qrPassInfo" style="font-size:0.85rem;color:var(--text-secondary);"></span>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let allPasses = [];
+
+        async function loadPasses() {
+            allPasses = await fetch('/api/passes').then(r => r.json());
+            renderPasses(allPasses);
+
+            // Populate user filter
+            const users = [...new Set(allPasses.map(p => JSON.stringify({ id: p.user_id, name: p.user_name })))].map(s => JSON.parse(s));
+            const sel = document.getElementById('userFilter');
+            users.forEach(u => sel.innerHTML += `<option value="${u.id}">${u.name}</option>`);
+        }
+
+        const STATUS_BADGE = {
+            active: 'badge-green',
+            expired: 'badge-red',
+            suspended: 'badge-amber'
+        };
+
+        function renderPasses(passes) {
+            const tbody = document.getElementById('passesBody');
+            if (!passes.length) {
+                tbody.innerHTML = '<tr><td colspan="9"><div class="empty-state"><div class="emoji">🎫</div><h3>No passes found</h3></div></td></tr>';
+                return;
+            }
+            tbody.innerHTML = passes.map(p => {
+                const daysLeft = Math.ceil((new Date(p.expiry_date) - new Date()) / (1000 * 60 * 60 * 24));
+                const daysDisplay = p.status === 'active'
+                    ? (daysLeft <= 7 ? `<span style="color:var(--accent-red);font-weight:700;">${daysLeft}d ⚠️</span>` : `${daysLeft}d`)
+                    : '—';
+                return `<tr>
+      <td>#${p.pass_id}</td>
+      <td>${p.user_name}<br/><small style="color:var(--text-muted)">${p.email}</small></td>
+      <td>${p.type_name}${p.concession_type != 'none' ? ` <span class="badge badge-teal">${p.concession_type}</span>` : ''}</td>
+      <td>${p.issue_date}</td>
+      <td>${p.expiry_date}</td>
+      <td>${daysDisplay}</td>
+      <td>₹${Number(p.amount_paid).toFixed(2)}</td>
+      <td><span class="badge ${STATUS_BADGE[p.status] || 'badge-gray'}">${p.status}</span></td>
+      <td class="no-export">
+        <div class="action-btns">
+          <button class="action-btn edit" title="View QR" onclick="viewQR('${p.qr_code}','${p.type_name}','${p.expiry_date}')">🔍</button>
+          ${p.status === 'expired' ? `<button class="action-btn edit" title="Renew" onclick="renewPass(${p.pass_id})">🔄</button>` : ''}
+          ${p.status === 'active' ? `<button class="action-btn delete" title="Suspend" onclick="suspendPass(${p.pass_id})">🚫</button>` : ''}
+        </div>
+      </td>
+    </tr>`;
+            }).join('');
+        }
+
+        async function viewQR(qrCode, type, expiry) {
+            document.getElementById('qrText').textContent = qrCode;
+            document.getElementById('qrPassInfo').textContent = `${type} · Valid until ${expiry}`;
+            const res = await fetch(`/api/qr/${encodeURIComponent(qrCode)}`).then(r => r.json());
+            if (res.qr_image) document.getElementById('qrImg').src = res.qr_image;
+            openModal('qrModal');
+        }
+
+        async function renewPass(id) {
+            if (!confirm('Renew this pass?')) return;
+            const res = await fetch(`/api/passes/${id}/renew`, { method: 'PUT' }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            loadPasses();
+        }
+
+        async function suspendPass(id) {
+            if (!confirm('Suspend this pass? The commuter will not be able to use it.')) return;
+            const res = await fetch(`/api/passes/${id}/suspend`, { method: 'PUT' }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            loadPasses();
+        }
+
+        function filterPasses() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            const status = document.getElementById('statusFilter').value;
+            const userId = document.getElementById('userFilter').value;
+            let filtered = allPasses.filter(p => {
+                const matchQ = !q || p.user_name.toLowerCase().includes(q) || p.qr_code.toLowerCase().includes(q) || p.type_name.toLowerCase().includes(q);
+                const matchS = !status || p.status === status;
+                const matchU = !userId || p.user_id == userId;
+                return matchQ && matchS && matchU;
+            });
+            renderPasses(filtered);
+        }
+
+        loadPasses();
+    </script>
+</body>
+
+</html>

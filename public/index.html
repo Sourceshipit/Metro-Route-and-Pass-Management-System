@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard — Pune Metro Pass Management</title>
+  <meta name="description" content="Metro Route and Pass Management System Dashboard"/>
+  <link rel="stylesheet" href="style.css"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<aside class="sidebar" id="sidebar"></aside>
+
+<main class="main-content">
+  <div class="page-header">
+    <h1>🚇 Dashboard</h1>
+    <p>Welcome to Pune Metro Route &amp; Pass Management System</p>
+  </div>
+
+  <!-- Stats Grid -->
+  <div class="stats-grid" id="statsGrid">
+    <div class="stat-card"><div class="stat-icon teal">👥</div><div class="stat-info"><h3 id="totalUsers">—</h3><p>Total Users</p></div></div>
+    <div class="stat-card"><div class="stat-icon purple">💳</div><div class="stat-info"><h3 id="activePasses">—</h3><p>Active Passes</p></div></div>
+    <div class="stat-card"><div class="stat-icon amber">🚉</div><div class="stat-info"><h3 id="totalStations">—</h3><p>Stations</p></div></div>
+    <div class="stat-card"><div class="stat-icon green">💰</div><div class="stat-info"><h3 id="totalRevenue">—</h3><p>Total Revenue</p></div></div>
+    <div class="stat-card"><div class="stat-icon pink">🚶</div><div class="stat-info"><h3 id="tripsToday">—</h3><p>Trips Today</p></div></div>
+    <div class="stat-card"><div class="stat-icon red">⚠️</div><div class="stat-info"><h3 id="expiringPasses">—</h3><p>Expiring in 7 days</p></div></div>
+    <div class="stat-card"><div class="stat-icon blue">🛤️</div><div class="stat-info"><h3 id="totalRoutes">—</h3><p>Metro Routes</p></div></div>
+    <div class="stat-card"><div class="stat-icon teal">🚆</div><div class="stat-info"><h3 id="totalTrains">—</h3><p>Trains</p></div></div>
+  </div>
+
+  <!-- Charts Row 1 -->
+  <div class="grid-2">
+    <div class="chart-card card">
+      <h3>📈 Monthly Revenue</h3>
+      <canvas id="revenueChart"></canvas>
+    </div>
+    <div class="chart-card card">
+      <h3>🚉 Station Ridership</h3>
+      <canvas id="ridershipChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Charts Row 2 -->
+  <div class="grid-2">
+    <div class="chart-card card">
+      <h3>🎫 Pass Distribution</h3>
+      <canvas id="passChart"></canvas>
+    </div>
+    <div class="chart-card card">
+      <h3>📊 Revenue: This Month vs Last Month</h3>
+      <canvas id="compChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Recent Activity -->
+  <div class="card">
+    <div class="flex-between mb-2">
+      <h3>🕐 Recent Trips</h3>
+      <a href="journey-history.html" class="btn btn-sm btn-outline">View All</a>
+    </div>
+    <div class="table-container">
+      <table id="recentTripsTable">
+        <thead>
+          <tr>
+            <th>Commuter</th>
+            <th>From</th>
+            <th>To</th>
+            <th>Time</th>
+            <th>Fare</th>
+          </tr>
+        </thead>
+        <tbody id="recentTripsBody">
+          <tr><td colspan="5" class="text-center">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script src="nav.js"></script>
+<script>
+let revenueChart, ridershipChart, passChart, compChart;
+
+async function loadDashboard() {
+  try {
+    const data = await fetch('/api/analytics/dashboard').then(r => r.json());
+    document.getElementById('totalUsers').textContent     = data.total_users;
+    document.getElementById('activePasses').textContent   = data.active_passes;
+    document.getElementById('totalStations').textContent  = data.total_stations;
+    document.getElementById('totalRevenue').textContent   = '₹' + Number(data.total_revenue).toLocaleString();
+    document.getElementById('tripsToday').textContent     = data.trips_today;
+    document.getElementById('expiringPasses').textContent = data.expiring_passes;
+    document.getElementById('totalRoutes').textContent    = data.total_routes;
+    document.getElementById('totalTrains').textContent    = data.total_trains;
+  } catch(e) { console.error(e); }
+}
+
+async function loadCharts() {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const gridColor = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
+  const textColor = isDark ? '#94A3B8' : '#64748B';
+  Chart.defaults.color = textColor;
+
+  // Monthly Revenue
+  try {
+    const rev = await fetch('/api/analytics/monthly-revenue').then(r => r.json());
+    const labels = rev.slice(0,6).reverse().map(r => r.month);
+    const values = rev.slice(0,6).reverse().map(r => Number(r.revenue));
+    revenueChart = new Chart(document.getElementById('revenueChart'), {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Revenue (₹)',
+          data: values,
+          backgroundColor: 'rgba(0,180,216,0.2)',
+          borderColor: '#00B4D8',
+          borderWidth: 2,
+          borderRadius: 6,
+          borderSkipped: false
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, grid: { color: gridColor } }, x: { grid: { display: false } } }
+      }
+    });
+  } catch(e) {}
+
+  // Ridership
+  try {
+    const rid = await fetch('/api/analytics/ridership').then(r => r.json());
+    ridershipChart = new Chart(document.getElementById('ridershipChart'), {
+      type: 'bar',
+      data: {
+        labels: rid.map(r => r.station_name),
+        datasets: [{
+          label: 'Total Entries',
+          data: rid.map(r => r.total_entries),
+          backgroundColor: 'rgba(123,47,247,0.2)',
+          borderColor: '#7B2FF7',
+          borderWidth: 2,
+          borderRadius: 6,
+          borderSkipped: false
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: { x: { beginAtZero: true, grid: { color: gridColor } }, y: { grid: { display: false } } }
+      }
+    });
+  } catch(e) {}
+
+  // Pass Distribution
+  try {
+    const dist = await fetch('/api/analytics/pass-distribution').then(r => r.json());
+    const colors = ['#00B4D8','#7B2FF7','#F7B731','#10B981'];
+    passChart = new Chart(document.getElementById('passChart'), {
+      type: 'doughnut',
+      data: {
+        labels: dist.map(d => d.type_name),
+        datasets: [{
+          data: dist.map(d => d.count),
+          backgroundColor: colors.map(c => c + '99'),
+          borderColor: colors,
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { position: 'bottom' }
+        },
+        cutout: '65%'
+      }
+    });
+  } catch(e) {}
+
+  // Revenue Comparison
+  try {
+    const comp = await fetch('/api/analytics/revenue-comparison').then(r => r.json());
+    compChart = new Chart(document.getElementById('compChart'), {
+      type: 'bar',
+      data: {
+        labels: ['Last Month', 'This Month'],
+        datasets: [{
+          data: [Number(comp.last_month), Number(comp.current_month)],
+          backgroundColor: ['rgba(247,183,49,0.3)', 'rgba(0,180,216,0.3)'],
+          borderColor: ['#F7B731', '#00B4D8'],
+          borderWidth: 2,
+          borderRadius: 8,
+          borderSkipped: false
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, grid: { color: gridColor } }, x: { grid: { display: false } } }
+      }
+    });
+  } catch(e) {}
+}
+
+async function loadRecentTrips() {
+  try {
+    const trips = await fetch('/api/trip-logs').then(r => r.json());
+    const tbody = document.getElementById('recentTripsBody');
+    if (!trips.length) { tbody.innerHTML = '<tr><td colspan="5" class="text-center">No trips yet</td></tr>'; return; }
+    tbody.innerHTML = trips.slice(0,8).map(t => `
+      <tr>
+        <td>${t.user_name}</td>
+        <td><span class="badge badge-teal">${t.entry_station}</span></td>
+        <td><span class="badge badge-purple">${t.exit_station || '—'}</span></td>
+        <td>${new Date(t.entry_time).toLocaleString()}</td>
+        <td class="badge badge-amber">₹${t.fare_charged}</td>
+      </tr>
+    `).join('');
+  } catch(e) {}
+}
+
+loadDashboard();
+loadCharts();
+loadRecentTrips();
+</script>
+</body>
+</html>

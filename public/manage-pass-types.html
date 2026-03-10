@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Manage Pass Types — Pune Metro Admin</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>🏷️ Manage Pass Types</h1>
+            <p>Configure metro pass categories, pricing, and concessions</p>
+        </div>
+
+        <div class="toolbar">
+            <div class="search-box"><input id="searchInput" placeholder="Search pass types..."
+                    oninput="filterTypes()" /></div>
+            <select class="form-control" id="concessionFilter" style="width:180px;" onchange="filterTypes()">
+                <option value="">All Concessions</option>
+                <option value="none">General</option>
+                <option value="student">Student</option>
+                <option value="senior">Senior Citizen</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" onclick="exportTableCSV('typesTable','pass_types')">📥 Export
+                CSV</button>
+            <button class="btn btn-primary btn-sm" onclick="openAddModal()">+ Add Pass Type</button>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table id="typesTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Type Name</th>
+                            <th>Duration</th>
+                            <th>Base Price</th>
+                            <th>Concession</th>
+                            <th>Discount</th>
+                            <th>Final Price</th>
+                            <th class="no-export">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="typesBody">
+                        <tr>
+                            <td colspan="8" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Add/Edit Modal -->
+        <div class="modal-overlay" id="typeModal">
+            <div class="modal">
+                <div class="modal-header">
+                    <h2 id="typeModalTitle">Add Pass Type</h2>
+                    <button class="modal-close" onclick="closeModal('typeModal')">✕</button>
+                </div>
+                <input type="hidden" id="editId" />
+                <div class="form-group">
+                    <label>Type Name</label>
+                    <input class="form-control" id="typeName" placeholder="e.g. Monthly Pass" />
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Duration (days)</label>
+                        <input class="form-control" id="durationDays" type="number" min="1" placeholder="30" />
+                    </div>
+                    <div class="form-group">
+                        <label>Base Price (₹)</label>
+                        <input class="form-control" id="basePrice" type="number" step="0.01" min="0" />
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Concession Type</label>
+                        <select class="form-control" id="concessionType">
+                            <option value="none">General (None)</option>
+                            <option value="student">Student</option>
+                            <option value="senior">Senior Citizen</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Discount %</label>
+                        <input class="form-control" id="discountPct" type="number" step="0.01" min="0" max="100"
+                            value="0" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeModal('typeModal')">Cancel</button>
+                    <button class="btn btn-primary" onclick="saveType()">💾 Save</button>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let allTypes = [];
+        let editingId = null;
+
+        const CONCESSION_BADGE = { student: 'badge-teal', senior: 'badge-amber', none: 'badge-gray' };
+        const CONCESSION_LABEL = { student: '🎓 Student', senior: '👴 Senior', none: 'General' };
+
+        async function loadTypes() {
+            allTypes = await fetch('/api/pass-types').then(r => r.json());
+            renderTypes(allTypes);
+        }
+
+        function renderTypes(types) {
+            const tbody = document.getElementById('typesBody');
+            if (!types.length) { tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><div class="emoji">🏷️</div><h3>No pass types</h3></div></td></tr>'; return; }
+            tbody.innerHTML = types.map(t => {
+                const final = (t.base_price * (1 - t.discount_pct / 100)).toFixed(2);
+                return `
+    <tr>
+      <td>#${t.pass_type_id}</td>
+      <td><strong>${t.type_name}</strong></td>
+      <td>${t.duration_days} days</td>
+      <td>₹${Number(t.base_price).toFixed(2)}</td>
+      <td><span class="badge ${CONCESSION_BADGE[t.concession_type] || 'badge-gray'}">${CONCESSION_LABEL[t.concession_type] || t.concession_type}</span></td>
+      <td>${t.discount_pct > 0 ? `<span class="badge badge-green">${t.discount_pct}% off</span>` : '—'}</td>
+      <td style="font-weight:700;color:var(--accent-teal);">₹${final}</td>
+      <td class="no-export">
+        <div class="action-btns">
+          <button class="action-btn edit" onclick="editType(${t.pass_type_id})" title="Edit">✏️</button>
+          <button class="action-btn delete" onclick="deleteType(${t.pass_type_id})" title="Delete">🗑️</button>
+        </div>
+      </td>
+    </tr>`;
+            }).join('');
+        }
+
+        function filterTypes() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            const c = document.getElementById('concessionFilter').value;
+            renderTypes(allTypes.filter(t =>
+                (!q || t.type_name.toLowerCase().includes(q)) &&
+                (!c || t.concession_type === c)
+            ));
+        }
+
+        function openAddModal() {
+            editingId = null;
+            document.getElementById('typeModalTitle').textContent = 'Add Pass Type';
+            ['typeName', 'durationDays', 'basePrice'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('concessionType').value = 'none';
+            document.getElementById('discountPct').value = '0';
+            openModal('typeModal');
+        }
+
+        function editType(id) {
+            const t = allTypes.find(t => t.pass_type_id === id);
+            if (!t) return;
+            editingId = id;
+            document.getElementById('typeModalTitle').textContent = 'Edit Pass Type';
+            document.getElementById('typeName').value = t.type_name;
+            document.getElementById('durationDays').value = t.duration_days;
+            document.getElementById('basePrice').value = t.base_price;
+            document.getElementById('concessionType').value = t.concession_type;
+            document.getElementById('discountPct').value = t.discount_pct;
+            openModal('typeModal');
+        }
+
+        async function saveType() {
+            const body = {
+                type_name: document.getElementById('typeName').value,
+                duration_days: document.getElementById('durationDays').value,
+                base_price: document.getElementById('basePrice').value,
+                concession_type: document.getElementById('concessionType').value,
+                discount_pct: document.getElementById('discountPct').value
+            };
+            if (!body.type_name || !body.duration_days || !body.base_price) { showToast('All fields required', 'error'); return; }
+            const url = editingId ? `/api/pass-types/${editingId}` : '/api/pass-types';
+            const method = editingId ? 'PUT' : 'POST';
+            const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) { closeModal('typeModal'); loadTypes(); }
+        }
+
+        async function deleteType(id) {
+            if (!confirm('Delete this pass type?')) return;
+            const res = await fetch(`/api/pass-types/${id}`, { method: 'DELETE' }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) loadTypes();
+        }
+
+        loadTypes();
+    </script>
+</body>
+
+</html>

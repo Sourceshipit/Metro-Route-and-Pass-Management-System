@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Trip Planner — Pune Metro</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>🗺️ Trip Planner</h1>
+            <p>Plan your journey, check fares, and book your seat</p>
+        </div>
+
+        <div class="grid-2">
+            <!-- Fare Calculator -->
+            <div class="card">
+                <h3 style="margin-bottom:20px;">💰 Fare Calculator</h3>
+                <div class="form-group">
+                    <label>From Station</label>
+                    <select class="form-control" id="fromStation" onchange="calculateFare()">
+                        <option value="">Select departure station...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>To Station</label>
+                    <select class="form-control" id="toStation" onchange="calculateFare()">
+                        <option value="">Select arrival station...</option>
+                    </select>
+                </div>
+                <div id="fareResult" class="hidden" style="margin-top:16px;">
+                    <div class="stat-card" style="animation:none;">
+                        <div class="stat-icon teal">💰</div>
+                        <div class="stat-info">
+                            <h3 id="fareAmount">₹0</h3>
+                            <p id="fareRoute">—</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Seat Booking -->
+            <div class="card">
+                <h3 style="margin-bottom:20px;">🚆 Book a Seat</h3>
+                <div class="form-group">
+                    <label>Select Train</label>
+                    <select class="form-control" id="trainSelect" onchange="loadSeats()">
+                        <option value="">Select train...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Journey Date</label>
+                    <input type="date" class="form-control" id="journeyDate" />
+                </div>
+                <div class="form-group">
+                    <label>Commuter</label>
+                    <select class="form-control" id="bookingUser">
+                        <option value="">Select commuter...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Commuter's Pass</label>
+                    <select class="form-control" id="bookingPass">
+                        <option value="">Select pass...</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Seat Grid -->
+        <div class="card" id="seatSection" style="display:none;">
+            <h3 style="margin-bottom:8px;">🪑 Select Your Seat</h3>
+            <p style="color:var(--text-muted);font-size:0.85rem;margin-bottom:20px;">Click an available seat to select
+                it</p>
+            <div id="seatGrid" class="seat-grid"></div>
+            <div class="seat-legend">
+                <div class="seat-legend-item">
+                    <div class="swatch"
+                        style="background:rgba(16,185,129,0.15);border:2px solid rgba(16,185,129,0.4);border-radius:4px;">
+                    </div> Available
+                </div>
+                <div class="seat-legend-item">
+                    <div class="swatch"
+                        style="background:rgba(239,68,68,0.15);border:2px solid rgba(239,68,68,0.3);border-radius:4px;">
+                    </div> Booked
+                </div>
+                <div class="seat-legend-item">
+                    <div class="swatch" style="background:var(--accent-teal);border-radius:4px;"></div> Selected
+                </div>
+            </div>
+            <div id="selectedSeatInfo" class="hidden"
+                style="margin-top:20px;padding:16px;background:rgba(0,180,216,0.08);border-radius:var(--radius-md);border:1.5px solid rgba(0,180,216,0.25);">
+                <strong>Selected: </strong><span id="selectedSeatLabel"></span>
+                <button class="btn btn-primary btn-sm" style="margin-left:16px;" onclick="confirmBooking()">✅ Confirm
+                    Booking</button>
+            </div>
+        </div>
+
+        <!-- Schedules -->
+        <div class="card">
+            <h3 style="margin-bottom:16px;">🕐 Train Schedules</h3>
+            <div class="table-container">
+                <table id="schedulesTable">
+                    <thead>
+                        <tr>
+                            <th>Route</th>
+                            <th>Train</th>
+                            <th>Departure</th>
+                            <th>Arrival</th>
+                            <th>Days</th>
+                        </tr>
+                    </thead>
+                    <tbody id="schedulesBody">
+                        <tr>
+                            <td colspan="5" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let selectedSeatId = null;
+        let allSeats = [];
+
+        async function loadStations() {
+            const stations = await fetch('/api/stations').then(r => r.json());
+            const from = document.getElementById('fromStation');
+            const to = document.getElementById('toStation');
+            const opts = stations.map(s => `<option value="${s.station_id}">${s.station_name} (Zone ${s.zone})</option>`).join('');
+            from.innerHTML += opts;
+            to.innerHTML += opts;
+        }
+
+        async function loadTrains() {
+            const trains = await fetch('/api/trains').then(r => r.json());
+            const sel = document.getElementById('trainSelect');
+            sel.innerHTML = '<option value="">Select train...</option>' +
+                trains.map(t => `<option value="${t.train_id}">${t.train_number} — ${t.route_name || 'Unknown route'} (${t.current_status})</option>`).join('');
+        }
+
+        async function loadUsers() {
+            const users = await fetch('/api/users').then(r => r.json());
+            const sel = document.getElementById('bookingUser');
+            sel.innerHTML = '<option value="">Select commuter...</option>' +
+                users.filter(u => u.user_type === 'commuter').map(u => `<option value="${u.user_id}">${u.name}</option>`).join('');
+            sel.addEventListener('change', loadUserPasses);
+        }
+
+        async function loadUserPasses() {
+            const uid = document.getElementById('bookingUser').value;
+            if (!uid) return;
+            const passes = await fetch(`/api/passes?user_id=${uid}&status=active`).then(r => r.json());
+            const sel = document.getElementById('bookingPass');
+            sel.innerHTML = '<option value="">Select pass...</option>' +
+                passes.map(p => `<option value="${p.pass_id}">${p.type_name} — valid until ${p.expiry_date}</option>`).join('');
+        }
+
+        async function calculateFare() {
+            const from = document.getElementById('fromStation').value;
+            const to = document.getElementById('toStation').value;
+            if (!from || !to || from === to) return;
+            const data = await fetch(`/api/fares/calculate?from=${from}&to=${to}`).then(r => r.json());
+            const fromName = document.getElementById('fromStation').options[document.getElementById('fromStation').selectedIndex].text;
+            const toName = document.getElementById('toStation').options[document.getElementById('toStation').selectedIndex].text;
+            document.getElementById('fareAmount').textContent = data.fare_amount ? `₹${data.fare_amount}` : 'Not in fare table';
+            document.getElementById('fareRoute').textContent = `${fromName} → ${toName}`;
+            document.getElementById('fareResult').classList.remove('hidden');
+        }
+
+        async function loadSeats() {
+            const trainId = document.getElementById('trainSelect').value;
+            if (!trainId) { document.getElementById('seatSection').style.display = 'none'; return; }
+            allSeats = await fetch(`/api/seats?train_id=${trainId}`).then(r => r.json());
+            renderSeats(allSeats);
+            document.getElementById('seatSection').style.display = 'block';
+            selectedSeatId = null;
+            document.getElementById('selectedSeatInfo').classList.add('hidden');
+        }
+
+        function renderSeats(seats) {
+            const coaches = [...new Set(seats.map(s => s.coach_name))];
+            document.getElementById('seatGrid').innerHTML = coaches.map(coach => {
+                const coachSeats = seats.filter(s => s.coach_name === coach);
+                return `
+      <div class="coach-section">
+        <h4>🚃 ${coach}</h4>
+        <div class="seats-row">
+          ${coachSeats.map(s => `
+            <div class="seat ${s.status} ${s.seat_type}"
+                 id="seat_${s.seat_id}"
+                 title="${s.seat_type} — ${s.status}"
+                 onclick="${s.status === 'available' ? `selectSeat(${s.seat_id},'${s.coach_name} ${s.seat_number}')` : ''}">
+              ${s.seat_number}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+            }).join('');
+        }
+
+        function selectSeat(seatId, label) {
+            // Deselect previous
+            if (selectedSeatId) {
+                const prev = document.getElementById(`seat_${selectedSeatId}`);
+                if (prev) { prev.classList.remove('selected'); prev.classList.add('available'); }
+            }
+            selectedSeatId = seatId;
+            const el = document.getElementById(`seat_${seatId}`);
+            if (el) { el.classList.remove('available'); el.classList.add('selected'); }
+            document.getElementById('selectedSeatLabel').textContent = label;
+            document.getElementById('selectedSeatInfo').classList.remove('hidden');
+        }
+
+        async function confirmBooking() {
+            const user_id = document.getElementById('bookingUser').value;
+            const pass_id = document.getElementById('bookingPass').value;
+            const journey_date = document.getElementById('journeyDate').value;
+            if (!user_id || !selectedSeatId || !journey_date) {
+                showToast('Please select commuter, pass, date, and a seat', 'error'); return;
+            }
+            const res = await fetch('/api/bookings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user_id, seat_id: selectedSeatId, pass_id: pass_id || null, journey_date })
+            }).then(r => r.json());
+            if (res.error) { showToast(res.error, 'error'); return; }
+            showToast(`Booking #${res.booking_id} confirmed!`, 'success');
+            loadSeats();
+        }
+
+        async function loadSchedules() {
+            const schedules = await fetch('/api/schedules').then(r => r.json());
+            document.getElementById('schedulesBody').innerHTML = schedules.map(s => `
+    <tr>
+      <td>${s.route_name || '—'}</td>
+      <td><span class="badge badge-teal">${s.train_number}</span></td>
+      <td>🕐 ${s.departure_time}</td>
+      <td>🏁 ${s.arrival_time}</td>
+      <td>${s.days_of_week}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" class="text-center">No schedules</td></tr>';
+        }
+
+        // Default journey date to today
+        document.getElementById('journeyDate').value = new Date().toISOString().split('T')[0];
+        loadStations();
+        loadTrains();
+        loadUsers();
+        loadSchedules();
+    </script>
+</body>
+
+</html>

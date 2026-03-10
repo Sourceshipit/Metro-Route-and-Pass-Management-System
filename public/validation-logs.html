@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Validation Logs — Pune Metro Admin</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>🔍 Validation Logs</h1>
+            <p>QR code scan attempts — valid and invalid</p>
+        </div>
+
+        <div class="toolbar">
+            <div class="search-box"><input id="searchInput" placeholder="Search by commuter, station, QR code..."
+                    oninput="filterLogs()" /></div>
+            <select class="form-control" id="validFilter" style="width:160px;" onchange="filterLogs()">
+                <option value="">All Scans</option>
+                <option value="1">✅ Valid Only</option>
+                <option value="0">❌ Invalid Only</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;color:var(--text-secondary);">
+                <input type="checkbox" id="todayOnly" onchange="loadLogs()" />
+                Today only
+            </label>
+            <button class="btn btn-secondary btn-sm" onclick="exportTableCSV('logsTable','validation_logs')">📥 Export
+                CSV</button>
+        </div>
+
+        <!-- Summary Cards -->
+        <div class="stats-grid" id="logStats" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px;"></div>
+
+        <div class="card">
+            <div class="table-container">
+                <table id="logsTable">
+                    <thead>
+                        <tr>
+                            <th>Log ID</th>
+                            <th>Commuter</th>
+                            <th>QR Code</th>
+                            <th>Station</th>
+                            <th>Scan Time</th>
+                            <th>Result</th>
+                            <th>Rejection Reason</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logsBody">
+                        <tr>
+                            <td colspan="7" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let allLogs = [];
+
+        async function loadLogs() {
+            const todayOnly = document.getElementById('todayOnly').checked;
+            const url = `/api/validation-logs${todayOnly ? '?today=true' : ''}`;
+            allLogs = await fetch(url).then(r => r.json());
+            renderLogs(allLogs);
+            updateStats(allLogs);
+        }
+
+        function renderLogs(logs) {
+            const tbody = document.getElementById('logsBody');
+            if (!logs.length) {
+                tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="emoji">🔍</div><h3>No scan logs</h3></div></td></tr>';
+                return;
+            }
+            tbody.innerHTML = logs.map(l => `
+    <tr>
+      <td>#${l.val_id}</td>
+      <td>${l.user_name}</td>
+      <td style="font-family:monospace;font-size:0.75rem;">${l.qr_code.slice(0, 30)}...</td>
+      <td><span class="badge badge-teal">🚉 ${l.station_name}</span></td>
+      <td>${new Date(l.scan_time).toLocaleString()}</td>
+      <td>
+        <span class="badge ${l.is_valid ? 'badge-green' : 'badge-red'}">
+          ${l.is_valid ? '✅ Valid' : '❌ Invalid'}
+        </span>
+      </td>
+      <td>${l.rejection_reason ? `<span style="color:var(--accent-red);font-size:0.8rem;">${l.rejection_reason}</span>` : '—'}</td>
+    </tr>
+  `).join('');
+        }
+
+        function updateStats(logs) {
+            const valid = logs.filter(l => l.is_valid).length;
+            const invalid = logs.filter(l => !l.is_valid).length;
+            document.getElementById('logStats').innerHTML = `
+    <div class="stat-card"><div class="stat-icon teal">🔍</div><div class="stat-info"><h3>${logs.length}</h3><p>Total Scans</p></div></div>
+    <div class="stat-card"><div class="stat-icon green">✅</div><div class="stat-info"><h3>${valid}</h3><p>Valid Scans</p></div></div>
+    <div class="stat-card"><div class="stat-icon red">❌</div><div class="stat-info"><h3>${invalid}</h3><p>Invalid / Rejected</p></div></div>
+  `;
+        }
+
+        function filterLogs() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            const v = document.getElementById('validFilter').value;
+            const filtered = allLogs.filter(l =>
+                (!q || l.user_name.toLowerCase().includes(q) || l.station_name.toLowerCase().includes(q) || l.qr_code.toLowerCase().includes(q)) &&
+                (v === '' || l.is_valid == v)
+            );
+            renderLogs(filtered);
+            updateStats(filtered);
+        }
+
+        loadLogs();
+    </script>
+</body>
+
+</html>

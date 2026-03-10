@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Manage Routes — Pune Metro Admin</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>🛤️ Manage Routes</h1>
+            <p>Define metro lines and their station sequences</p>
+        </div>
+
+        <div class="toolbar">
+            <div class="search-box"><input id="searchInput" placeholder="Search routes..." oninput="filterRoutes()" />
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="openAddModal()">+ Add Route</button>
+        </div>
+
+        <!-- Routes Table -->
+        <div class="card" style="margin-bottom:24px;">
+            <div class="table-container">
+                <table id="routesTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Route Name</th>
+                            <th>From</th>
+                            <th>To</th>
+                            <th>Stops</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="routesBody">
+                        <tr>
+                            <td colspan="6" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Station Sequence Viewer -->
+        <div class="card" id="routeStopsCard" style="display:none;">
+            <h3 id="routeStopsTitle" style="margin-bottom:16px;">📍 Station Sequence</h3>
+            <div id="routeStopsContent"></div>
+        </div>
+
+        <!-- Add/Edit Modal -->
+        <div class="modal-overlay" id="routeModal">
+            <div class="modal">
+                <div class="modal-header">
+                    <h2 id="routeModalTitle">Add Route</h2>
+                    <button class="modal-close" onclick="closeModal('routeModal')">✕</button>
+                </div>
+                <input type="hidden" id="editId" />
+                <div class="form-group">
+                    <label>Route Name</label>
+                    <input class="form-control" id="routeName" placeholder="e.g. Purple Line — PCMC to Swargate" />
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Start Station</label>
+                        <select class="form-control" id="startStation"></select>
+                    </div>
+                    <div class="form-group">
+                        <label>End Station</label>
+                        <select class="form-control" id="endStation"></select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Total Stops</label>
+                    <input class="form-control" id="totalStops" type="number" min="1" />
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeModal('routeModal')">Cancel</button>
+                    <button class="btn btn-primary" onclick="saveRoute()">💾 Save Route</button>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let allRoutes = [];
+        let allStations = [];
+        let editingId = null;
+
+        async function load() {
+            [allRoutes, allStations] = await Promise.all([
+                fetch('/api/routes').then(r => r.json()),
+                fetch('/api/stations').then(r => r.json())
+            ]);
+            renderRoutes(allRoutes);
+            const opts = allStations.map(s => `<option value="${s.station_id}">${s.station_name}</option>`).join('');
+            document.getElementById('startStation').innerHTML = opts;
+            document.getElementById('endStation').innerHTML = opts;
+        }
+
+        function renderRoutes(routes) {
+            const tbody = document.getElementById('routesBody');
+            if (!routes.length) { tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state"><div class="emoji">🛤️</div><h3>No routes</h3></div></td></tr>'; return; }
+            tbody.innerHTML = routes.map(r => `
+    <tr>
+      <td>#${r.route_id}</td>
+      <td><strong>${r.route_name}</strong></td>
+      <td><span class="badge badge-teal">🚉 ${r.start_station || '—'}</span></td>
+      <td><span class="badge badge-purple">🏁 ${r.end_station || '—'}</span></td>
+      <td><span class="badge badge-blue">${r.total_stops} stops</span></td>
+      <td>
+        <div class="action-btns">
+          <button class="action-btn edit" onclick="viewStops(${r.route_id},'${r.route_name}')" title="View Stops">📍</button>
+          <button class="action-btn edit" onclick="editRoute(${r.route_id})" title="Edit">✏️</button>
+          <button class="action-btn delete" onclick="deleteRoute(${r.route_id})" title="Delete">🗑️</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+        }
+
+        async function viewStops(routeId, routeName) {
+            const stops = await fetch(`/api/routes/${routeId}/stations`).then(r => r.json());
+            const card = document.getElementById('routeStopsCard');
+            document.getElementById('routeStopsTitle').textContent = `📍 ${routeName} — Station Sequence`;
+            document.getElementById('routeStopsContent').innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      ${stops.map((s, i) => `
+        <div style="display:flex;align-items:center;gap:6px;">
+          <div style="background:linear-gradient(135deg,var(--accent-teal),var(--accent-purple));color:#fff;border-radius:var(--radius-md);padding:8px 14px;font-size:0.82rem;font-weight:600;">
+            <div style="font-size:0.65rem;opacity:0.8;">Stop ${s.stop_order}</div>
+            ${s.station_name}
+            <div style="font-size:0.65rem;opacity:0.8;">${s.distance_from_start_km} km</div>
+          </div>
+          ${i < stops.length - 1 ? '<span style="color:var(--text-muted);font-size:1.2rem;">→</span>' : ''}
+        </div>
+      `).join('')}
+    </div>
+  `;
+            card.style.display = 'block';
+            card.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function filterRoutes() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            renderRoutes(allRoutes.filter(r => !q || r.route_name.toLowerCase().includes(q)));
+        }
+
+        function openAddModal() {
+            editingId = null;
+            document.getElementById('routeModalTitle').textContent = 'Add Route';
+            ['routeName', 'totalStops'].forEach(id => document.getElementById(id).value = '');
+            openModal('routeModal');
+        }
+
+        function editRoute(id) {
+            const r = allRoutes.find(r => r.route_id === id);
+            if (!r) return;
+            editingId = id;
+            document.getElementById('routeModalTitle').textContent = 'Edit Route';
+            document.getElementById('routeName').value = r.route_name;
+            document.getElementById('totalStops').value = r.total_stops;
+            document.getElementById('startStation').value = r.start_station_id;
+            document.getElementById('endStation').value = r.end_station_id;
+            openModal('routeModal');
+        }
+
+        async function saveRoute() {
+            const body = {
+                route_name: document.getElementById('routeName').value,
+                start_station_id: document.getElementById('startStation').value,
+                end_station_id: document.getElementById('endStation').value,
+                total_stops: document.getElementById('totalStops').value
+            };
+            if (!body.route_name) { showToast('Route name required', 'error'); return; }
+            const url = editingId ? `/api/routes/${editingId}` : '/api/routes';
+            const method = editingId ? 'PUT' : 'POST';
+            const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) { closeModal('routeModal'); load(); }
+        }
+
+        async function deleteRoute(id) {
+            if (!confirm('Delete this route?')) return;
+            const res = await fetch(`/api/routes/${id}`, { method: 'DELETE' }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) load();
+        }
+
+        load();
+    </script>
+</body>
+
+</html>

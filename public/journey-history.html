@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Journey History — Pune Metro</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>📜 Journey History</h1>
+            <p>View all past trips with fare details and date filtering</p>
+        </div>
+
+        <div class="toolbar">
+            <div class="search-box"><input id="searchInput" placeholder="Search by commuter, station..."
+                    oninput="filterTrips()" /></div>
+            <div class="date-range">
+                <label style="font-size:0.8rem;color:var(--text-secondary)">From:</label>
+                <input type="date" id="dateFrom" onchange="filterTrips()" />
+                <label style="font-size:0.8rem;color:var(--text-secondary)">To:</label>
+                <input type="date" id="dateTo" onchange="filterTrips()" />
+                <button class="btn btn-sm btn-secondary" onclick="clearDates()">Clear</button>
+            </div>
+            <select class="form-control" id="userFilter" style="width:180px;" onchange="filterTrips()">
+                <option value="">All Commuters</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" onclick="exportTableCSV('tripsTable','journey_history')">📥 Export
+                CSV</button>
+        </div>
+
+        <!-- Summary Cards -->
+        <div class="stats-grid" id="tripStats" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px;"></div>
+
+        <div class="card">
+            <div class="table-container">
+                <table id="tripsTable">
+                    <thead>
+                        <tr>
+                            <th>Trip #</th>
+                            <th>Commuter</th>
+                            <th>From</th>
+                            <th>To</th>
+                            <th>Entry Time</th>
+                            <th>Exit Time</th>
+                            <th>Fare</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tripsBody">
+                        <tr>
+                            <td colspan="7" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let allTrips = [];
+
+        async function loadTrips() {
+            allTrips = await fetch('/api/trip-logs').then(r => r.json());
+            renderTrips(allTrips);
+            updateStats(allTrips);
+
+            const users = [...new Map(allTrips.map(t => [t.user_id, t])).values()];
+            const sel = document.getElementById('userFilter');
+            users.forEach(u => sel.innerHTML += `<option value="${u.user_id}">${u.user_name}</option>`);
+        }
+
+        function renderTrips(trips) {
+            const tbody = document.getElementById('tripsBody');
+            if (!trips.length) {
+                tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="emoji">🚇</div><h3>No trips found</h3></div></td></tr>';
+                return;
+            }
+            tbody.innerHTML = trips.map(t => `
+    <tr>
+      <td>#${t.log_id}</td>
+      <td>${t.user_name}</td>
+      <td><span class="badge badge-teal">🚉 ${t.entry_station}</span></td>
+      <td><span class="badge badge-purple">${t.exit_station ? '🏁 ' + t.exit_station : '—'}</span></td>
+      <td>${new Date(t.entry_time).toLocaleString()}</td>
+      <td>${t.exit_time ? new Date(t.exit_time).toLocaleString() : '<span style="color:var(--text-muted)">In transit</span>'}</td>
+      <td><strong>₹${Number(t.fare_charged).toFixed(2)}</strong></td>
+    </tr>
+  `).join('');
+        }
+
+        function updateStats(trips) {
+            const totalFare = trips.reduce((s, t) => s + Number(t.fare_charged), 0);
+            const uniqueUsers = new Set(trips.map(t => t.user_id)).size;
+            const uniqueStations = new Set([...trips.map(t => t.entry_station), ...trips.filter(t => t.exit_station).map(t => t.exit_station)]).size;
+            document.getElementById('tripStats').innerHTML = `
+    <div class="stat-card"><div class="stat-icon teal">🚶</div><div class="stat-info"><h3>${trips.length}</h3><p>Total Trips</p></div></div>
+    <div class="stat-card"><div class="stat-icon purple">💰</div><div class="stat-info"><h3>₹${totalFare.toFixed(2)}</h3><p>Total Fare Collected</p></div></div>
+    <div class="stat-card"><div class="stat-icon amber">👥</div><div class="stat-info"><h3>${uniqueUsers}</h3><p>Unique Commuters</p></div></div>
+    <div class="stat-card"><div class="stat-icon green">🚉</div><div class="stat-info"><h3>${uniqueStations}</h3><p>Stations Used</p></div></div>
+  `;
+        }
+
+        function filterTrips() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            const from = document.getElementById('dateFrom').value;
+            const to = document.getElementById('dateTo').value;
+            const uid = document.getElementById('userFilter').value;
+            const filtered = allTrips.filter(t => {
+                const entryDate = t.entry_time.slice(0, 10);
+                return (!q || t.user_name.toLowerCase().includes(q) || (t.entry_station || '').toLowerCase().includes(q) || (t.exit_station || '').toLowerCase().includes(q))
+                    && (!from || entryDate >= from)
+                    && (!to || entryDate <= to)
+                    && (!uid || t.user_id == uid);
+            });
+            renderTrips(filtered);
+            updateStats(filtered);
+        }
+
+        function clearDates() {
+            document.getElementById('dateFrom').value = '';
+            document.getElementById('dateTo').value = '';
+            filterTrips();
+        }
+
+        loadTrips();
+    </script>
+</body>
+
+</html>

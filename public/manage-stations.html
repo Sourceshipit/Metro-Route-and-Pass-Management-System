@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Manage Stations — Pune Metro Admin</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>🚉 Manage Stations</h1>
+            <p>Add, edit, and deactivate metro stations</p>
+        </div>
+
+        <div class="toolbar">
+            <div class="search-box"><input id="searchInput" placeholder="Search stations..."
+                    oninput="filterStations()" /></div>
+            <select class="form-control" id="lineFilter" style="width:160px;" onchange="filterStations()">
+                <option value="">All Lines</option>
+                <option value="Purple">Purple Line</option>
+                <option value="Blue">Blue Line</option>
+            </select>
+            <select class="form-control" id="zoneFilter" style="width:120px;" onchange="filterStations()">
+                <option value="">All Zones</option>
+                <option value="1">Zone 1</option>
+                <option value="2">Zone 2</option>
+                <option value="3">Zone 3</option>
+                <option value="4">Zone 4</option>
+                <option value="5">Zone 5</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" onclick="exportTableCSV('stationsTable','stations')">📥 Export
+                CSV</button>
+            <button class="btn btn-primary btn-sm" onclick="openAddModal()">+ Add Station</button>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table id="stationsTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Station Name</th>
+                            <th>Line</th>
+                            <th>Zone</th>
+                            <th>Status</th>
+                            <th class="no-export">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="stationsBody">
+                        <tr>
+                            <td colspan="6" class="text-center">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Add/Edit Modal -->
+        <div class="modal-overlay" id="stationModal">
+            <div class="modal">
+                <div class="modal-header">
+                    <h2 id="modalTitle">Add Station</h2>
+                    <button class="modal-close" onclick="closeModal('stationModal')">✕</button>
+                </div>
+                <input type="hidden" id="editId" />
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Station Name</label>
+                        <input class="form-control" id="stationName" placeholder="e.g. Shivajinagar" />
+                    </div>
+                    <div class="form-group">
+                        <label>Line Color</label>
+                        <select class="form-control" id="lineColor">
+                            <option value="Blue">Blue</option>
+                            <option value="Purple">Purple</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Zone (1–5)</label>
+                        <input class="form-control" id="stationZone" type="number" min="1" max="5" />
+                    </div>
+                    <div class="form-group">
+                        <label>Status</label>
+                        <select class="form-control" id="stationActive">
+                            <option value="1">Active</option>
+                            <option value="0">Inactive</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Latitude</label>
+                        <input class="form-control" id="stationLat" type="number" step="0.000001"
+                            placeholder="e.g. 18.5388" />
+                    </div>
+                    <div class="form-group">
+                        <label>Longitude</label>
+                        <input class="form-control" id="stationLng" type="number" step="0.000001"
+                            placeholder="e.g. 73.8510" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeModal('stationModal')">Cancel</button>
+                    <button class="btn btn-primary" onclick="saveStation()">💾 Save Station</button>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let allStations = [];
+        let editingId = null;
+
+        async function loadStations() {
+            allStations = await fetch('/api/stations').then(r => r.json());
+            renderStations(allStations);
+        }
+
+        function renderStations(stations) {
+            const tbody = document.getElementById('stationsBody');
+            if (!stations.length) { tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state"><div class="emoji">🚉</div><h3>No stations</h3></div></td></tr>'; return; }
+            tbody.innerHTML = stations.map(s => `
+    <tr>
+      <td>#${s.station_id}</td>
+      <td><strong>${s.station_name}</strong></td>
+      <td>
+        <span class="line-badge ${s.line_color.toLowerCase()}-line">${s.line_color} Line</span>
+      </td>
+      <td><span class="badge badge-blue">Zone ${s.zone}</span></td>
+      <td><span class="badge ${s.is_active ? 'badge-green' : 'badge-red'}">${s.is_active ? 'Active' : 'Inactive'}</span></td>
+      <td class="no-export">
+        <div class="action-btns">
+          <button class="action-btn edit" onclick="editStation(${s.station_id})" title="Edit">✏️</button>
+          <button class="action-btn delete" onclick="deleteStation(${s.station_id})" title="Delete">🗑️</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+        }
+
+        function filterStations() {
+            const q = document.getElementById('searchInput').value.toLowerCase();
+            const line = document.getElementById('lineFilter').value;
+            const zone = document.getElementById('zoneFilter').value;
+            renderStations(allStations.filter(s =>
+                (!q || s.station_name.toLowerCase().includes(q)) &&
+                (!line || s.line_color === line) &&
+                (!zone || s.zone == zone)
+            ));
+        }
+
+        function openAddModal() {
+            editingId = null;
+            document.getElementById('modalTitle').textContent = 'Add Station';
+            ['stationName', 'stationZone', 'stationLat', 'stationLng'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('lineColor').value = 'Blue';
+            document.getElementById('stationActive').value = '1';
+            openModal('stationModal');
+        }
+
+        function editStation(id) {
+            const s = allStations.find(s => s.station_id === id);
+            if (!s) return;
+            editingId = id;
+            document.getElementById('modalTitle').textContent = 'Edit Station';
+            document.getElementById('stationName').value = s.station_name;
+            document.getElementById('lineColor').value = s.line_color;
+            document.getElementById('stationZone').value = s.zone;
+            document.getElementById('stationLat').value = s.latitude || '';
+            document.getElementById('stationLng').value = s.longitude || '';
+            document.getElementById('stationActive').value = s.is_active;
+            openModal('stationModal');
+        }
+
+        async function saveStation() {
+            const body = {
+                station_name: document.getElementById('stationName').value,
+                line_color: document.getElementById('lineColor').value,
+                zone: document.getElementById('stationZone').value,
+                latitude: document.getElementById('stationLat').value || null,
+                longitude: document.getElementById('stationLng').value || null,
+                is_active: document.getElementById('stationActive').value
+            };
+            if (!body.station_name || !body.zone) { showToast('Name and zone are required', 'error'); return; }
+            const url = editingId ? `/api/stations/${editingId}` : '/api/stations';
+            const method = editingId ? 'PUT' : 'POST';
+            const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) { closeModal('stationModal'); loadStations(); }
+        }
+
+        async function deleteStation(id) {
+            if (!confirm('Delete this station? This may affect routes and fares.')) return;
+            const res = await fetch(`/api/stations/${id}`, { method: 'DELETE' }).then(r => r.json());
+            showToast(res.message || res.error, res.error ? 'error' : 'success');
+            if (!res.error) loadStations();
+        }
+
+        loadStations();
+    </script>
+</body>
+
+</html>

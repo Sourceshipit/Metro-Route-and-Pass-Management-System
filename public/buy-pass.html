@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Buy Pass — Pune Metro</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-content">
+        <div class="page-header">
+            <h1>🎫 Buy a Pass</h1>
+            <p>Choose your metro pass and get a QR code instantly</p>
+        </div>
+
+        <!-- Pass Type Cards -->
+        <div class="grid-4" id="passTypeGrid">
+            <div class="text-center" style="grid-column:1/-1;padding:32px;color:var(--text-muted)">Loading pass types...
+            </div>
+        </div>
+
+        <!-- Purchase Modal -->
+        <div class="modal-overlay" id="purchaseModal">
+            <div class="modal">
+                <div class="modal-header">
+                    <h2>🎫 Purchase Pass</h2>
+                    <button class="modal-close" onclick="closeModal('purchaseModal')">✕</button>
+                </div>
+                <div class="form-group">
+                    <label>Selected Pass Type</label>
+                    <input class="form-control" id="selectedPassTypeName" readonly />
+                    <input type="hidden" id="selectedPassTypeId" />
+                </div>
+                <div class="form-group">
+                    <label>Commuter Name</label>
+                    <select class="form-control" id="purchaseUserId">
+                        <option value="">Select commuter...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Payment Method</label>
+                    <select class="form-control" id="paymentMethod">
+                        <option value="UPI">UPI</option>
+                        <option value="Card">Card</option>
+                        <option value="NetBanking">Net Banking</option>
+                        <option value="Cash">Cash</option>
+                    </select>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeModal('purchaseModal')">Cancel</button>
+                    <button class="btn btn-primary" onclick="purchasePass()">💳 Buy Pass</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- QR Code / Boarding Pass Modal -->
+        <div class="modal-overlay" id="boardingModal">
+            <div class="modal">
+                <div class="modal-header">
+                    <h2>✅ Pass Purchased!</h2>
+                    <button class="modal-close" onclick="closeModal('boardingModal')">✕</button>
+                </div>
+                <div class="boarding-pass" id="boardingPassCard">
+                    <div class="boarding-pass-header">
+                        <h3>🚇 Pune Metro</h3>
+                        <p id="bp_passType" style="margin-top:4px;opacity:0.85;font-size:0.9rem;"></p>
+                    </div>
+                    <div class="boarding-pass-body">
+                        <div class="qr-display">
+                            <img id="bp_qrImage" src="" alt="QR Code" />
+                            <p id="bp_qrCode"></p>
+                        </div>
+                        <div class="pass-card-body" style="padding:0;">
+                            <div class="detail"><span class="label">Commuter</span><span class="value"
+                                    id="bp_userName"></span></div>
+                            <div class="detail"><span class="label">Issue Date</span><span class="value"
+                                    id="bp_issueDate"></span></div>
+                            <div class="detail"><span class="label">Valid Until</span><span class="value"
+                                    id="bp_expiryDate"></span></div>
+                            <div class="detail"><span class="label">Amount Paid</span><span
+                                    class="value badge badge-green" id="bp_amount"></span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeModal('boardingModal')">Close</button>
+                    <a href="my-passes.html" class="btn btn-primary">View My Passes →</a>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="nav.js"></script>
+    <script>
+        let passTypes = [];
+        let users = [];
+
+        const GRADIENTS = [
+            'linear-gradient(135deg,#00B4D8,#7B2FF7)',
+            'linear-gradient(135deg,#7B2FF7,#EC4899)',
+            'linear-gradient(135deg,#F7B731,#EF4444)',
+            'linear-gradient(135deg,#10B981,#00B4D8)'
+        ];
+
+        const CONCESSION_BADGE = {
+            student: `<span class="badge badge-teal">🎓 Student</span>`,
+            senior: `<span class="badge badge-amber">👴 Senior Citizen</span>`,
+            none: `<span class="badge badge-gray">General</span>`
+        };
+
+        async function loadPassTypes() {
+            passTypes = await fetch('/api/pass-types').then(r => r.json());
+            const grid = document.getElementById('passTypeGrid');
+            grid.innerHTML = passTypes.map((pt, i) => `
+    <div class="pass-card" style="animation-delay:${i * 0.08}s">
+      <div class="pass-card-header" style="background:${GRADIENTS[i % 4]}">
+        <div>${CONCESSION_BADGE[pt.concession_type] || ''}</div>
+        <h3 style="margin-top:8px;">${pt.type_name}</h3>
+        <div class="price">₹${Number(pt.base_price).toLocaleString()} <span>/ ${pt.duration_days} days</span></div>
+      </div>
+      <div class="pass-card-body">
+        <div class="detail">
+          <span class="label">Duration</span>
+          <span class="value">${pt.duration_days} days</span>
+        </div>
+        <div class="detail">
+          <span class="label">Concession</span>
+          <span class="value">${pt.concession_type === 'none' ? 'None' : pt.concession_type}</span>
+        </div>
+        <div class="detail">
+          <span class="label">Discount</span>
+          <span class="value badge badge-green">${pt.discount_pct}% off</span>
+        </div>
+        <div class="detail">
+          <span class="label">Final Price</span>
+          <span class="value" style="font-size:1.1rem;color:var(--accent-teal)">
+            ₹${(pt.base_price * (1 - pt.discount_pct / 100)).toFixed(2)}
+          </span>
+        </div>
+      </div>
+      <div class="pass-card-footer">
+        <button class="btn btn-primary" style="width:100%" onclick="openPurchase(${pt.pass_type_id},'${pt.type_name}')">
+          🎫 Buy This Pass
+        </button>
+      </div>
+    </div>
+  `).join('');
+        }
+
+        async function loadUsers() {
+            users = await fetch('/api/users').then(r => r.json());
+            const sel = document.getElementById('purchaseUserId');
+            sel.innerHTML = '<option value="">Select commuter...</option>' +
+                users.filter(u => u.user_type === 'commuter').map(u =>
+                    `<option value="${u.user_id}">${u.name} (${u.email})</option>`
+                ).join('');
+        }
+
+        function openPurchase(id, name) {
+            document.getElementById('selectedPassTypeId').value = id;
+            document.getElementById('selectedPassTypeName').value = name;
+            openModal('purchaseModal');
+        }
+
+        async function purchasePass() {
+            const user_id = document.getElementById('purchaseUserId').value;
+            const pass_type_id = document.getElementById('selectedPassTypeId').value;
+            const payment_method = document.getElementById('paymentMethod').value;
+            if (!user_id) { showToast('Please select a commuter', 'error'); return; }
+
+            const res = await fetch('/api/passes', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user_id, pass_type_id, payment_method })
+            }).then(r => r.json());
+
+            if (res.error) { showToast(res.error, 'error'); return; }
+            closeModal('purchaseModal');
+
+            // Show boarding pass
+            const user = users.find(u => u.user_id == user_id);
+            const pt = passTypes.find(p => p.pass_type_id == pass_type_id);
+            document.getElementById('bp_passType').textContent = pt ? pt.type_name : '';
+            document.getElementById('bp_userName').textContent = user ? user.name : '';
+            document.getElementById('bp_issueDate').textContent = res.issue_date;
+            document.getElementById('bp_expiryDate').textContent = res.expiry_date;
+            document.getElementById('bp_amount').textContent = '₹' + Number(res.amount_paid).toFixed(2);
+            document.getElementById('bp_qrCode').textContent = res.qr_code;
+            if (res.qr_image) document.getElementById('bp_qrImage').src = res.qr_image;
+            openModal('boardingModal');
+            showToast('Pass purchased successfully!', 'success');
+        }
+
+        loadPassTypes();
+        loadUsers();
+    </script>
+</body>
+
+</html>

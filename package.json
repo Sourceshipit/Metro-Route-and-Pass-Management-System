@@ -1,0 +1,15 @@
+{
+  "name": "metro-pass-management",
+  "version": "1.0.0",
+  "description": "Metro Route and Pass Management System — DBMS Mini Project",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "mysql2": "^3.6.5",
+    "qrcode": "^1.5.3"
+  }
+}
