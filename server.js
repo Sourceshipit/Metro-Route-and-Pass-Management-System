@@ -17,7 +17,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 const pool = mysql.createPool({
   host: 'localhost',
   user: 'root',
-  password: '',          // <-- PUT YOUR MYSQL PASSWORD HERE
+  password: 'root123',   // <-- YOUR MYSQL PASSWORD (not pushed to GitHub)
   database: 'metro_db',
   waitForConnections: true,
   connectionLimit: 10

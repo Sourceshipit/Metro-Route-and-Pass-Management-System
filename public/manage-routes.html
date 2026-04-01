@@ -6,10 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Manage Routes — Pune Metro Admin</title>
     <link rel="stylesheet" href="style.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 
 <body>
-    <aside class="sidebar" id="sidebar"></aside>
+    <header class="topnav" id="topnav"></header>
+    <canvas id="three-bg"></canvas>
     <main class="main-content">
         <div class="page-header">
             <h1>🛤️ Manage Routes</h1>
@@ -85,6 +87,7 @@
         </div>
     </main>
     <script src="nav.js"></script>
+    <script src="three-bg.js"></script>
     <script>
         let allRoutes = [];
         let allStations = [];
